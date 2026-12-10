@@ -1,87 +1,108 @@
-# What Will This Flat Rent For? — Team Quantum
+# 🏙️ Sydney Flat Rent Valuation & Counterfactual Parking Pricing
 
-**Microburbs Hackathon (7 November 2026) • Task 4: Weekly Rent With and Without a Car Space (City of Sydney)**
+**Microburbs Hackathon 2026 (Task 4: City of Sydney Rents) • Team Quantum**
 
----
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](model_train.py)
+[![scikit-learn](https://img.shields.io/badge/scikit--learn-HistGradientBoosting-F7931E?logo=scikitlearn&logoColor=white)](model_train.py)
+[![Median Error](https://img.shields.io/badge/Held--out%20Median%20Error-%2442.50%2Fwk-10B981)](#-held-out-validation-performance)
+[![Error Reduction](https://img.shields.io/badge/vs.%20Benchmark--50.6%25%20Error-0284C7)](#-held-out-validation-performance)
+[![R2](https://img.shields.io/badge/R%C2%B2-0.906-6366F1)](#-held-out-validation-performance)
 
-## 1. What We Built
-
-We built an end-to-end rental valuation and parking-premium estimation pipeline ([`rents_city_of_sydney_model.py`](rents_city_of_sydney_model.py)) that predicts the expected weekly asking rent **with a car space** (`rent_with_car_space`) and **without a car space** (`rent_without_car_space`) for all **65,777 flats** across the 33 suburbs of the **City of Sydney** (as at **31 July 2026**, projected to the August–September 2026 scoring window).
-
-### Key Deliverables in This Repository
-* **[`rents_quantum.csv`](rents_quantum.csv)** : Official submission file containing all **65,777 `gnaf_id` rows**, zero blanks, rounded to `$0.50` increments.
-* **[`report.html`](report.html)**: Standalone interactive HTML report presenting key empirical findings, held-out validation metrics, $R^2$, temporal split design, data sources, and methodology.
-* **[`rents_city_of_sydney_model.py`](rents_city_of_sydney_model.py)**: Reproducible training, validation, and inference script supporting both local execution and Microsoft Fabric Lakehouse / PySpark execution.
-
-### Held-Out Validation Performance (Strict Out-of-Time Check <= 31 July 2026)
-
-| Validation Split | Adverts Scored (N) | Median Absolute Error ($/wk) | Share Within $100/wk | MAE ($/wk) | RMSE ($/wk) | R² |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Train <= 31 May 2026 -> Test Jun–Jul 2026** | 2,653 | **$42.50** | **80.96%** | $68.67 | $124.84 | **0.906** |
-| **Train <= 30 Apr 2026 -> Test May–Jul 2026** | 3,866 | **$45.50** | **79.98%** | $70.57 | $129.17 | **0.898** |
-| *Suburb x Bedroom Median (Naive Benchmark)* | *2,653* | *$180.00* | *28.99%* | *$227.81* | *$327.25* | *0.355* |
-| *Microburbs Reference Valuation Benchmark* | — | *$86.00* | *55.21%* | — | — | *0.645* |
+> **Predicts weekly asking rent *with* and *without* a dedicated car space for all 65,777 apartments across the 33 suburbs of the City of Sydney** — cutting held-out median error in half compared to the Microburbs reference benchmark (**$42.50/wk** vs. **$86.00/wk**) while guaranteeing economically consistent counterfactual parking premiums.
 
 ---
 
-## 2. Who It Helps
+## 📊 Executive Summary (At a Glance)
 
-* **Tenants & Renters:** Provides a transparent, building-specific benchmark before signing a lease—showing both the fair weekly rent for a given apartment and whether an asking price for a car space is reasonable (across the City of Sydney, a car space adds a median of **$36.50/week** or **~$1,898/year**, scaling from **+$20.50/week** for studios to **+$78.00/week** for 3-bedroom apartments).
-* **Landlords & Property Managers:** Quantifies the exact marginal rental value of bundling vs. unbundling a car space in a specific apartment building and suburb before advertising a listing.
-* **Property Analysts & Investors:** Separates macro market rent inflation from unit-level and building-level quality premiums across all 65,777 flats in the City of Sydney.
-
----
-
-## 3. The Data
-All data processing strictly enforces the **31 July 2026 temporal cutoff** (no records dated after `2026-07-31` are used anywhere in indexing, feature engineering, or training):
-
-1. **`rents-input-flats-city-of-sydney.csv` (65,777 flats):** Target flats across the City of Sydney with `gnaf_id`, `building_address`, `suburb`, meshblock (`mb`), `latitude`, `longitude`, `property_type`, `bedrooms`, `bathrooms`, `car_space`, `car_spaces`, `floor_level`, `flats_in_building`, 2021–2026 block home growth, and listing history metadata.
-2. **`rents-past-leases-city-of-sydney.csv` (112,457 historical rental adverts):** Cleaned to keep adverts dated <= `2026-07-31` with plausible weekly asking rents (`$150`–`$5,000/week`), de-duplicated, and linked to **105,594** input flat records spanning `2012-01-04` to `2026-07-31`.
-3. **`blocks-homes-and-people-2021-2026.csv` (2,281 meshblocks):** Joined by meshblock (`mb`) to capture neighbourhood population density and new housing supply growth between 2021 and 2026.
-
-*(Note: Per hackathon rules, supplied CSV files and API keys are excluded from this repository via `.gitignore`.)*
+| Metric | Team Quantum | Microburbs Benchmark | Naive Baseline (Suburb × Bed) | Impact |
+| :--- | :---: | :---: | :---: | :--- |
+| **Median Absolute Error** *(Primary)* | **$42.50 / wk** | $86.00 / wk | $180.00 / wk | **-50.6%** vs. Microburbs (**4.2×** better than baseline) |
+| **Predictions Within $100 / wk** | **80.96%** | 55.21% | 28.99% | **+25.75 pp** accuracy gain |
+| **Explained Variance ($R^2$)** | **0.906** | 0.645 | 0.355 | Explains **90.6%** of market variance |
+| **MAPE / MAE / RMSE** | **6.75% / $68.67 / $124.84** | — | 23.40% / $227.81 / $327.25 | Evaluated strictly out-of-time (`Jun–Jul 2026`, $N=2,653$) |
+| **Median Parking Premium** | **+$36.50 / wk** *(~$1,898/yr)* | — | — | Scales non-linearly from **+$20.50** (Studio) to **+$78.00/wk** (3 Bed) |
 
 ---
 
-## 4. The Clever Step
+## 🚀 Key Deliverables & Demo
 
-Raw rental adverts span more than a decade (2012–2026), meaning a naive model confuses **when** a flat was leased with **how good** the flat is, and risks data leakage if historical averages include future adverts. Our pipeline solves this with a three-part design:
-
-1. **De-Trending via L-BFGS-B Tuned Holt-Winters Monthly Rent Index:**
-   We construct a bedroom-adjusted monthly median log-rent index and optimise additive Holt-Winters smoothing parameters (`alpha = 0.848, beta = 0.010, gamma = 0.990`) via `L-BFGS-B`. Every historical lease price is converted into a **time-invariant relative quality residual** (`lp_dt = log(price) - index_month`) before feature engineering, and the index is projected forward to the **August–September 2026** scoring window.
-2. **Strictly Causal (Leakage-Safe) Multi-Level Historical Anchors:**
-   Using de-trended log rents sorted chronologically, each training advert only sees **strictly earlier adverts** (`shift(1)` / cumulative sums excluding the current row) at three granularities:
-   * Exact flat history (`own_prev_lp`, `own_prev_n`)
-   * Same building x same bedroom count history (`bld_bed_prev_lp`, `bld_bed_prev_n`)
-   * Same building overall history (`bld_prev_lp`, `bld_prev_n`)
-   This single step reduced held-out median error from **$180.00/wk** down to **$42.50/wk**.
-3. **L1-Loss Gradient Boosting with Monotonic Counterfactual Pairing:**
-   We train `HistGradientBoostingRegressor(loss="absolute_error")`—directly optimising the hackathon's primary **Median Absolute Error** metric—with monotonic constraints (`+1`) on `car_flag`, `car_spaces_f`, `bedrooms_f`, and `bathrooms_f`. Every flat is scored twice (`car_space = 1` vs `car_space = 0`), guaranteeing a non-negative, building-aware parking premium rounded to `$0.50`.
+| Asset | Description |
+| :--- | :--- |
+| 🐍 **[`model_train.py`](model_train.py)** | End-to-end reproducible training, strict out-of-time backtesting, contract verification, and counterfactual inference pipeline (supports local & Microsoft Fabric/PySpark). |
+| 📈 **[`report.html`](report.html)** | Standalone publication-style analytical report ([Preview rendered HTML](https://htmlpreview.github.io/?https://github.com/lieuthang205/Flat-rent/blob/main/report.html)). |
+| 🎥 **[`demo.mp4`](demo.mp4)** & **[`pitch.mp4`](pitch.mp4)** | Walkthrough demo and hackathon pitch presentation. |
+| 📄 **[`rents_quantum.csv`](rents_quantum.csv)** | Complete counterfactual rent forecasts for all **65,777 `gnaf_id` flats** (0 NaNs, `$0.50` increments, `rent_with_car_space >= rent_without_car_space` for 100% of flats). |
 
 ---
 
-## 5. How to Run It
+## 🧠 Architecture: 3-Stage Decoupled ML Optimization Pipeline
 
-### Prerequisites
-* Python 3.10+ with `numpy`, `pandas`, `scipy`, and `scikit-learn`:
-  ```bash
-  pip install numpy pandas scipy scikit-learn
-  ```
+Tree-based models excel at spatial non-linearities but **cannot extrapolate time trends** (step functions), while raw 14-year lease histories (2012–2026) mix macro inflation with property quality. We decoupled the problem into three coupled optimization stages:
 
-### Step 1: Place the Supplied Data Files
-Place the three supplied hackathon CSV files in the same directory as `rents_city_of_sydney_model.py` (or point `RENTS_DATA_DIR` to their folder):
-* `rents-input-flats-city-of-sydney.csv`
-* `rents-past-leases-city-of-sydney.csv`
-* `blocks-homes-and-people-2021-2026.csv`
-
-*(Optional: If using the Microburbs API enrichment script, export your key as an environment variable `export MICROBURBS_API_KEY="your_key_here"` — never hardcode it.)*
-
-### Step 2: Run the Model
-```bash
-python rents_city_of_sydney_model.py
+```mermaid
+flowchart LR
+    A["<b>Stage 1: Macro Time-Series</b><br/>Bedroom-adjusted monthly log-rent index<br/>Additive Holt-Winters tuned via <b>L-BFGS-B</b><br/>(α=0.848, β=0.010, γ=0.990)<br/>→ De-trended residual: lp_dt = ln(P) − I_t"]
+    --> B["<b>Stage 2: Causal Feature Engineering</b><br/>Strictly chronological expanding window (τ < t)<br/>3-tier priors: Unit → Building×Bed → Building<br/>+ 2,281 Census Meshblocks & CBD distance<br/>→ 28 leakage-free features"]
+    --> C["<b>Stage 3: Constrained L1 GBDT</b><br/>HistGradientBoosting (loss='absolute_error')<br/>Monotonic constraints (+1) on Car & Beds<br/>Early stopping + Native NaN fallback<br/>→ Counterfactual scoring (c=1 vs c=0)"]
 ```
 
-### Step 3: Outputs Generated
-Running the script executes the out-of-time validation check, prints the held-out accuracy table, runs contract assertions (65,777 rows, exact `gnaf_id` order, zero NaNs, `$0.50` rounding), and writes:
-* `rents_quantum.csv` (and `rents_team-35.csv`)
-* `report.html`
+### Why This Works ("The Clever Step")
+1. **Macro De-Trending via `L-BFGS-B` Holt-Winters:** Converts every lease from `2012–2026` into a time-invariant quality residual (`lp_dt = ln(price) - index_month`), allowing the model to leverage all **105,594** historical leases without inflation distortion while projecting accurately to the **Aug–Sep 2026** scoring window.
+2. **Strictly Causal (Zero-Leakage) Multi-Level Priors:** Using chronologically sorted `shift(1)` / `cumsum` aggregations (`τ < t`), each advert only sees strictly prior history at three spatial tiers: exact unit (`own_prev_lp`), same building × bedroom count (`bld_bed_prev_lp`), and whole building (`bld_prev_lp`). Native NaN routing automatically falls back to building/suburb priors for newly built flats. This step alone cut median error from **$180.00/wk → $42.50/wk**.
+3. **Metric-Aligned L1 Optimization & Monotonic Counterfactuals:** Training `HistGradientBoostingRegressor` directly under `loss="absolute_error"` targets the conditional median (matching the hackathon's **Median Absolute Error** metric and resisting luxury penthouse outliers). Enforcing `monotonic_cst = +1` on `car_flag`, `car_spaces_f`, `bedrooms_f`, and `bathrooms_f` guarantees economically rational counterfactual pricing across all 65,777 flats.
+
+---
+
+## 📈 Held-Out Validation Performance
+
+All validation strictly enforces the **31 July 2026 temporal cutoff** with zero future leakage:
+
+| Validation Split | Adverts ($N$) | Median Abs Error | Within $100/wk | MAE | RMSE | MAPE | $R^2$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Train ≤ 31 May 2026 → Test Jun–Jul 2026** | **2,653** | **$42.50 / wk** | **80.96%** | **$68.67** | **$124.84** | **6.75%** | **0.906** |
+| ↳ *Without Car Space (`car_flag = 0`)* | *1,176* | *$34.00 / wk* | *87.67%* | *$50.70* | *$74.31* | *6.11%* | *0.921* |
+| ↳ *With Car Space (`car_flag = 1`)* | *1,416* | *$53.00 / wk* | *75.71%* | *$83.60* | *$154.42* | *7.29%* | *0.881* |
+| **Train ≤ 30 Apr 2026 → Test May–Jul 2026** | **3,866** | **$45.50 / wk** | **79.98%** | **$70.57** | **$129.17** | **6.98%** | **0.898** |
+| *Microburbs Reference Benchmark* | — | *$86.00 / wk* | *55.21%* | — | — | — | *0.645* |
+| *Suburb × Bedroom Median (Naive)* | *2,653* | *$180.00 / wk* | *28.99%* | *$227.81* | *$327.25* | *23.40%* | *0.355* |
+
+---
+
+## 💡 Market Insights: Counterfactual Parking Premium (Aug–Sep 2026)
+
+Scoring all **65,777 flats** under both `car_flag = 0` and `car_flag = 1` reveals that parking value is strongly non-linear with apartment size:
+
+| Apartment Size | Historical Median (≤ Jul 2026) | Forecast Without Car | Forecast With Car | Median Parking Premium | Annualized Value |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Studio (0 Bed)** | $430.00 / wk | $537.50 / wk | $556.00 / wk | **+$20.50 / wk** | +$1,066 / yr |
+| **1 Bedroom** | $600.00 / wk | $776.50 / wk | $809.50 / wk | **+$32.50 / wk** | +$1,690 / yr |
+| **2 Bedrooms** | $865.00 / wk | $1,064.00 / wk | $1,103.00 / wk | **+$40.50 / wk** | +$2,106 / yr |
+| **3 Bedrooms** | $1,300.00 / wk | $1,500.00 / wk | $1,579.00 / wk | **+$78.00 / wk** | +$4,056 / yr |
+| **4+ Bedrooms** | $1,550.00 / wk | $2,033.00 / wk | $2,392.50 / wk | **+$299.75 / wk** | +$15,587 / yr |
+| **All 65,777 Flats (Overall)** | **$690.00 / wk** | **$907.00 / wk** | **$946.00 / wk** | **+$36.50 / wk** *(IQR $24–$55)* | **+$1,898 / yr** |
+
+---
+
+## 📂 Data & Quick Start
+
+### Data Sources *(excluded per hackathon rules)*
+1. `rents-input-flats-city-of-sydney.csv` — **65,777** target apartments with coordinates, attributes, floor level, and building metadata.
+2. `rents-past-leases-city-of-sydney.csv` — **112,457** historical rental adverts (`2012-01-04` to `2026-07-31`), cleaned and linked to **105,594** flats.
+3. `blocks-homes-and-people-2021-2026.csv` — **2,281** census meshblocks capturing 2021–2026 housing supply growth and population density.
+
+### Run Locally
+```bash
+# 1. Install dependencies
+pip install -r requirements.txt
+
+# 2. Place the 3 hackathon CSV files in this directory (or set RENTS_DATA_DIR)
+# 3. Run validation, counterfactual inference, and report generation
+python model_train.py
+```
+
+Running `model_train.py` executes the out-of-time validation checks, verifies all submission contract assertions (65,777 rows, exact `gnaf_id` order, 0 NaNs, `$0.50` rounding), and outputs `rents_quantum.csv` and `report.html`.
+
+---
+
+## 👥 Team Quantum
+Built for the **Microburbs Hackathon 2026** by **Team Quantum** — [Cao Thiên Quang](https://github.com/quangctk24419-dev) & [Lieu Thang](https://github.com/lieuthang205).
